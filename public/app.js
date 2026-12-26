@@ -128,6 +128,7 @@ function goDark(msg) {
 }
 function wake() {
   clearTimeout(darkTimer);
+  if ($('dark').hidden) return; // nezrušiť celú obrazovku videa
   $('dark').hidden = true;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
@@ -480,7 +481,7 @@ async function levelTick() {
   $('levelText').textContent = bad ? 'Zvuk neprichádza' : a.quietAt && now - a.quietAt > 20000 ? 'Mikrofón mlčí' : 'Hlasitosť';
   // rovnaká stupnica ako posuvník: -60 až -10 dB
   $('levelBar').style.transform = 'scaleX(' + Math.min(1, Math.max(0, (db + 60) / 50)).toFixed(2) + ')';
-  if (bad && !a.warned) { a.warned = true; wake(); beep(); }
+  if (bad && !a.warned) { a.warned = true; wake(); setFull(false); beep(); }
   if (!bad) a.warned = false;
   noiseTick(v, db, now);
 }
@@ -496,6 +497,89 @@ function noiseTick(v, db, now) {
   applySound(v);
   drawInfo(v);
 }
+/* ---------- celá obrazovka a zoom ---------- */
+// iPhone vie natívne zväčšiť len samotné video a hodiny by zmizli, preto celú obrazovku robí stránka.
+function setFull(on) {
+  if (!view || !!view.full === on) return;
+  view.full = on;
+  $('view').classList.toggle('full', on);
+  const el = document.documentElement;
+  if (on && el.requestFullscreen) el.requestFullscreen().catch(() => {});
+  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  drawZoom();
+}
+const MAX_ZOOM = 6;
+const zoom = { s: 1, x: 0, y: 0 };
+function drawZoom() {
+  const el = $('remote'), W = el.clientWidth, H = el.clientHeight;
+  const fit = el.videoWidth ? Math.min(W / el.videoWidth, H / el.videoHeight) : 0;
+  // obraz sa nedá odtiahnuť mimo obrazovky
+  const mx = Math.max(0, ((fit * el.videoWidth || W) * zoom.s - W) / 2), my = Math.max(0, ((fit * el.videoHeight || H) * zoom.s - H) / 2);
+  zoom.x = Math.min(mx, Math.max(-mx, zoom.x));
+  zoom.y = Math.min(my, Math.max(-my, zoom.y));
+  el.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})`;
+  $('zoomReset').hidden = zoom.s === 1;
+  $('zoomReset').textContent = zoom.s.toFixed(1).replace('.', ',') + '× zrušiť';
+}
+// Bod pod prstami (px, py) ostane pri zmene mierky na mieste.
+function zoomAt(px, py, s) {
+  const cx = px - innerWidth / 2, cy = py - innerHeight / 2;
+  s = Math.min(MAX_ZOOM, Math.max(1, s));
+  if (s < 1.03) s = 1;
+  zoom.x = cx - (cx - zoom.x) * s / zoom.s;
+  zoom.y = cy - (cy - zoom.y) * s / zoom.s;
+  zoom.s = s;
+  drawZoom();
+}
+function resetZoom() { zoom.s = 1; zoom.x = zoom.y = 0; drawZoom(); }
+(() => {
+  const el = $('remote'), fingers = new Map();
+  let pinch = null, tap = null, moved = 0;
+  const pair = () => {
+    const [a, b] = [...fingers.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  el.addEventListener('pointerdown', e => {
+    el.setPointerCapture(e.pointerId);
+    if (!fingers.size) moved = 0;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 2) { const p = pair(); pinch = { ...p, s: zoom.s }; moved = 99; }
+  });
+  el.addEventListener('pointermove', e => {
+    const f = fingers.get(e.pointerId);
+    if (!f) return;
+    const dx = e.clientX - f.x, dy = e.clientY - f.y;
+    f.x = e.clientX; f.y = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    if (fingers.size === 2 && pinch) {
+      const p = pair();
+      zoom.x += p.x - pinch.x; zoom.y += p.y - pinch.y;
+      pinch.x = p.x; pinch.y = p.y;
+      zoomAt(p.x, p.y, pinch.s * p.d / pinch.d);
+    } else if (fingers.size === 1 && zoom.s > 1) { zoom.x += dx; zoom.y += dy; drawZoom(); }
+  });
+  const up = e => {
+    if (!fingers.delete(e.pointerId)) return;
+    pinch = null;
+    if (fingers.size || moved > 12 || e.type !== 'pointerup') { if (moved > 12) tap = null; return; }
+    const now = Date.now();
+    if (tap && now - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 40) { // dvojité ťuknutie
+      tap = null;
+      if (zoom.s > 1) resetZoom(); else zoomAt(e.clientX, e.clientY, 2.5);
+    } else tap = { at: now, x: e.clientX, y: e.clientY };
+  };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+  el.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, zoom.s * Math.exp(-e.deltaY / 400)); }, { passive: false });
+  el.addEventListener('resize', drawZoom); // zmena rozlíšenia videa
+  // Safari by inak zväčšilo celú stránku aj s hodinami
+  $('view').addEventListener('gesturestart', e => e.preventDefault());
+  addEventListener('resize', drawZoom);
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });
+  $('full').onclick = () => setFull(true);
+  $('unfull').onclick = () => setFull(false);
+  $('zoomReset').onclick = resetZoom;
+})();
 function drawInfo(v) {
   const b = v.state && v.state.battery;
   const low = b && !b.charging && b.level <= 20;
@@ -546,7 +630,7 @@ async function playRemote() {
   const v = view;
   if (!v) return;
   try { await $('voice').play(); if (v.blocked) { v.blocked = false; applySound(v); } }
-  catch (e) { if (e.name === 'NotAllowedError' && view === v) { v.blocked = true; applySound(v); } }
+  catch (e) { if (e.name === 'NotAllowedError' && view === v) { v.blocked = true; setFull(false); applySound(v); } }
 }
 async function showRoute(v, p) {
   const stats = await p.pc.getStats();
@@ -600,6 +684,8 @@ function stopView() {
   const v = view;
   if (!v) return;
   stopTalk(v);
+  setFull(false);
+  resetZoom();
   view = null;
   wake();
   v.sig.send({ type: 'bye', to: v.hostId });

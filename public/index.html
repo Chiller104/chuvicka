@@ -57,6 +57,12 @@ button.on{background:var(--bad);border-color:var(--bad)}
 .meter input::-moz-range-thumb{width:12px;height:34px;border-radius:6px;background:var(--acc);border:0}
 .level.bad span{color:#ff9da4}
 #noise{top:22%}
+#view{overflow:hidden;touch-action:none}
+#remote{touch-action:none;-webkit-user-select:none;user-select:none;will-change:transform}
+.tools{position:absolute;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 56px);display:grid;gap:8px;justify-items:end}
+.tools button{width:auto;min-height:44px;font-size:16px;padding:6px 14px;background:#000b}
+#view:not(.full) #unfull,.full .panel,.full #viewInfo{display:none}
+.full .tools{top:auto;bottom:max(14px,env(safe-area-inset-bottom))}
 .bar button,.keys button{margin:0 2px}
 #hostAlert{top:20%}
 #micAlert{display:grid;gap:12px;font-weight:500}
@@ -99,14 +105,15 @@ button.on{background:var(--bad);border-color:var(--bad)}
   <div class="pill info" id="viewInfo" role="status"></div>
   <div class="pill clock" id="viewClock">--:--:--</div>
   <div id="viewAlert" class="alert calm" role="alert"></div>
+  <div class="tools"><button id="zoomReset" hidden></button><button id="unfull">Zavrieť celú obrazovku</button></div>
   <div id="noise" class="alert" role="alert" hidden>Dieťa sa ozýva</div>
   <div class="panel">
     <div class="level" id="level" hidden><span id="levelText">Zvuk</span>
       <div class="meter"><i><b id="levelBar"></b></i><input id="limit" type="range" min="-60" max="-10" step="1" aria-label="Od akej hlasitosti hlásiť plač"></div></div>
-    <div class="keys"><button id="sound">Zvuk: stále</button><button id="talk">Hovoriť</button><button id="light" aria-pressed="false">Nočné svetlo</button><button id="night">Zosvetliť obraz</button><button id="viewDim">Čierny displej</button><button id="viewStop">Koniec</button></div>
+    <div class="keys"><button id="sound">Zvuk: stále</button><button id="talk">Hovoriť</button><button id="light" aria-pressed="false">Nočné svetlo</button><button id="full">Celá obrazovka</button><button id="night">Zosvetliť obraz</button><button id="viewDim">Čierny displej</button><button id="viewStop">Koniec</button></div>
   </div>
 </main>
 <script src="vendor/mqtt.min.js"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
