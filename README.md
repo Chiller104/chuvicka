@@ -1,0 +1,22 @@
+# Chuvička
+
+Jednoduchá detská chuvička v prehliadači. Tablet je kamera, iPhone sleduje obraz a zvuk.
+
+## Použitie
+
+1. Na oboch zariadeniach zapni Tailscale a otvor stránku.
+2. Tablet: **Som pri dieťati (kamera)**, povoľ kameru a mikrofón. Zobrazí sa kód.
+3. iPhone: **Chcem sledovať**, zadaj kód (stačí raz), **Nájsť** a ťukni na názov tabletu.
+
+Hodiny vpravo hore posúva iba nová snímka videa. Ak zamrzne obraz, zastanú a sčervenajú. Po 15 sekundách výpadku telefón pípa.
+
+## Ako to funguje
+
+- Obraz a zvuk idú cez WebRTC priamo medzi zariadeniami, šifrovane.
+- Webová stránka nevie prehľadať Tailscale sieť. Zariadenia sa preto nájdu cez verejné MQTT servery (EMQX, HiveMQ), správy sú šifrované kľúčom z kódu. Na nájdenie treba internet.
+- STUN server Cloudflare pomáha nájsť priamu cestu, keď Tailscale adresu prehliadač neposkytne.
+- Vľavo hore je po pripojení napísané `Tailscale` alebo `priamo` (iná priama cesta, napríklad domáca Wi-Fi).
+
+## Obmedzenia
+
+Obe stránky musia ostať otvorené v popredí so zapnutým displejom. Tablet nechaj na nabíjačke; tlačidlo **Zhasnúť** stmaví obrazovku a kamera beží ďalej. Nie je to certifikované zdravotnícke ani bezpečnostné zariadenie.
