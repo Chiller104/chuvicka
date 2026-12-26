@@ -12,6 +12,15 @@ Jednoduchá detská chuvička v prehliadači. Tablet je kamera, iPhone sleduje o
 
 Hodiny vpravo hore posúva iba nová snímka videa. Ak zamrzne obraz, zastanú a sčervenajú. Po 15 sekundách výpadku telefón pípa.
 
+## Funkcie na telefóne
+
+- **Zvuk:** stále / pri plači (inak ticho) / vypnutý. Vypnutie platí iba do odchodu z kamery.
+- **Hlasitosť:** pruh ukazuje zvuk z izby. Žltou zarážkou nastavíš, od akej hlasitosti sa hlási „Dieťa sa ozýva“.
+- **Hovoriť:** prenáša tvoj hlas do tabletu, po minúte sa sám vypne.
+- **Nočné svetlo:** rozsvieti displej tabletu, aby kamera videla aj potme.
+- **Čierny displej:** zvuk beží ďalej, pri plači alebo výpadku sa displej rozsvieti.
+- Batéria kamery sa ukáže len tam, kde ju prehliadač prezradí (Android, nie iPad).
+
 ## Ako to funguje
 
 - Obraz a zvuk idú cez WebRTC priamo medzi zariadeniami, šifrovane.
@@ -21,7 +30,7 @@ Hodiny vpravo hore posúva iba nová snímka videa. Ak zamrzne obraz, zastanú a
 
 ## Obmedzenia
 
-Obe stránky musia ostať otvorené v popredí so zapnutým displejom. Tablet nechaj na nabíjačke; tlačidlo **Zhasnúť** stmaví obrazovku a kamera beží ďalej. Nie je to certifikované zdravotnícke ani bezpečnostné zariadenie.
+Obe stránky musia ostať otvorené v popredí so zapnutým displejom. Tablet nechaj na nabíjačke, aj s káblom aspoň 1 meter od postieľky; tlačidlo **Čierny displej** obrazovku začierni a kamera s mikrofónom bežia ďalej. Zamknutie tabletu kameru vypne. Nie je to certifikované zdravotnícke ani bezpečnostné zariadenie.
 
 ## Nasadenie
 

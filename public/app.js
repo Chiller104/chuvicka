@@ -114,7 +114,57 @@ async function keepAwake(on) {
   } catch { /* šetrenie batérie to môže odmietnuť */ }
 }
 
+// Čierny displej: stránka ostáva v popredí, takže kamera, mikrofón aj zvuk bežia ďalej.
+let darkTimer;
+function goDark(msg) {
+  clearTimeout(darkTimer);
+  $('darkText').textContent = msg + ' Ťuknutím ho rozsvietiš.';
+  $('dark').className = '';
+  $('dark').hidden = false;
+  darkTimer = setTimeout(() => { $('dark').className = 'black'; }, 3000);
+  const el = document.documentElement; // skryje aj lišty prehliadača, ak to zariadenie vie
+  if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+}
+function wake() {
+  clearTimeout(darkTimer);
+  $('dark').hidden = true;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+
 /* ---------- KAMERA ---------- */
+// Displej tabletu ako nočné svetlo, zapína sa z telefónu.
+function setLight(h, on) {
+  if (!!h.light === on) return;
+  h.light = on;
+  clearTimeout(darkTimer);
+  if (on) { h.wasDark = !$('dark').hidden; $('darkText').textContent = ''; $('dark').className = 'light'; $('dark').hidden = false; }
+  else if (h.wasDark) $('dark').className = 'black';
+  else $('dark').hidden = true;
+  sendState(h);
+}
+// Hlasitosť meria kamera. Telefón so stíšeným zvukom ju merať nevie a plač by prepásol.
+const rmsDb = (a, s) => { // priemer od posledného merania v decibeloch
+  const d = s.totalSamplesDuration - (a.dur || 0), e = s.totalAudioEnergy - (a.energy || 0);
+  if (!(d > 0)) return null;
+  a.dur = s.totalSamplesDuration; a.energy = s.totalAudioEnergy;
+  return e > 0 ? Math.max(-99, 10 * Math.log10(e / d)) : -99;
+};
+async function sendLevels(h) {
+  for (const p of h.peers.values()) {
+    if (!p.ctl || p.ctl.readyState !== 'open') continue;
+    let s;
+    (await p.pc.getStats()).forEach(x => { if (x.type === 'media-source' && x.kind === 'audio') s = x; });
+    if (!s) continue;
+    if (p.srcId !== s.id) { p.srcId = s.id; p.meter = {}; } // po otočení kamery počítadlá začínajú odznova
+    const db = rmsDb(p.meter, s);
+    if (db !== null && p.ctl.readyState === 'open') p.ctl.send(JSON.stringify({ db: Math.round(db) }));
+  }
+}
+function sendState(h) {
+  const b = h.battery;
+  const msg = JSON.stringify({ light: !!h.light, battery: b ? { level: Math.round(b.level * 100), charging: b.charging } : null });
+  h.peers.forEach(p => { if (p.ctl && p.ctl.readyState === 'open') p.ctl.send(msg); });
+}
 let host = null;
 async function startHost() {
   text('homeErr');
@@ -132,6 +182,11 @@ async function startHost() {
   $('hostName').textContent = $('name').value;
   show('host');
   keepAwake(true);
+  if (navigator.getBattery) navigator.getBattery().then(b => { // iPad stav batérie stránkam neprezradí
+    h.battery = b;
+    b.onlevelchange = b.onchargingchange = () => { if (host === h) sendState(h); };
+    sendState(h);
+  }).catch(() => {});
   await openHostSignal(h, store.get('hostCode') || makeCode());
 }
 const capture = facing => navigator.mediaDevices.getUserMedia({
@@ -147,7 +202,7 @@ async function openHostSignal(h, code) {
   const sig = h.sig = new Signal();
   await sig.open(code, m => hostMessage(h, m).catch(console.error));
 }
-function dropPeer(h, p) { p.pc.close(); if (h.peers.get(p.to) === p) h.peers.delete(p.to); }
+function dropPeer(h, p) { p.pc.close(); if (p.voiceOut) p.voiceOut.srcObject = null; if (h.peers.get(p.to) === p) h.peers.delete(p.to); }
 async function hostMessage(h, m) {
   if (host !== h) return;
   if (m.type === 'find') h.sig.send({ type: 'here', to: m.from, name: $('name').value });
@@ -157,6 +212,14 @@ async function hostMessage(h, m) {
     const p = makePeer(h.sig, m.from, m.sid);
     h.peers.set(m.from, p);
     h.stream.getTracks().forEach(t => p.pc.addTrack(t, h.stream));
+    p.ctl = p.pc.createDataChannel('ctl');
+    p.ctl.onopen = () => sendState(h);
+    p.ctl.onmessage = e => { try { const c = JSON.parse(e.data); if (typeof c.light === 'boolean') setLight(h, c.light); } catch { /* neplatný príkaz */ } };
+    p.pc.ontrack = e => { // hlas rodiča
+      p.voiceOut = new Audio();
+      p.voiceOut.srcObject = new MediaStream([e.track]);
+      p.voiceOut.play().catch(() => {});
+    };
     p.pc.onconnectionstatechange = () => {
       if (p.pc.connectionState === 'failed') dropPeer(h, p);
     };
@@ -204,6 +267,8 @@ function stopHost() {
   h.peers.forEach(p => p.pc.close());
   h.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
   if (h.sig) h.sig.close();
+  h.light = false;
+  wake();
   $('cam').srcObject = null;
   keepAwake(false);
   show('home');
@@ -257,16 +322,21 @@ function startView(f, hostId, name) {
   // zvuk treba na iOS odomknúť priamo pri ťuknutí
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { /* bez alarmu */ }
   const v = view = { sig: f.sig, f, hostId, name, tries: 0, lastFrame: 0, lostAt: Date.now(), everLive: false };
+  // vypnutý zvuk sa zámerne nepamätá, aby neprekvapil ďalšiu noc
+  v.mode = store.get('mode') === 'cry' ? 'cry' : 'on';
+  audioMode('playback');
   $('remote').muted = false;
   $('remote').play().catch(() => {});
   $('viewClock').textContent = '--:--:--';
-  $('viewInfo').textContent = name;
+  $('noise').hidden = true;
+  drawInfo(v);
   show('view');
   keepAwake(true);
   watchFrames(v);
   connect(v);
 }
 async function connect(v) {
+  stopTalk(v);
   if (v.peer) v.peer.pc.close();
   v.peer = null;
   v.tries++;
@@ -274,11 +344,12 @@ async function connect(v) {
   // Safari ukáže WebRTC adresu Tailscale rozhrania až po povolení mikrofónu.
   // Pýtame si ho len vtedy, keď prvý pokus nevyšiel; zvuk sa nikam neposiela.
   if (v.tries >= 2 && !v.mic && !v.micDenied) {
+    audioMode('auto'); // režim playback by mikrofón nepustil
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
       if (view !== v) { s.getTracks().forEach(t => t.stop()); return; }
       v.mic = s;
-    } catch { v.micDenied = true; }
+    } catch { v.micDenied = true; audioMode('playback'); }
     if (view !== v) return;
     v.tryAt = Date.now();
   }
@@ -295,6 +366,14 @@ async function connect(v) {
     $('remote').srcObject = e.streams[0];
     playRemote();
   };
+  p.pc.ondatachannel = e => {
+    p.ctl = e.channel;
+    p.ctl.onmessage = x => { 
+      if (v.peer !== p) return;
+      const d = JSON.parse(x.data);
+      if ('db' in d) { p.db = d.db; p.dbAt = Date.now(); } else { v.state = d; drawInfo(v); }
+    };
+  };
   p.pc.onconnectionstatechange = () => {
     if (v.peer !== p) return;
     if (p.pc.connectionState === 'connected') { freeMic(v); showRoute(v, p); }
@@ -307,19 +386,115 @@ async function viewMessage(v, m) {
   if (!p || m.sid !== p.sid || m.from !== p.to) return;
   if (m.type === 'offer') {
     await p.remote(m.d);
+    const tr = p.pc.getTransceivers().find(t => t.receiver.track.kind === 'audio');
+    if (tr) { tr.direction = 'sendrecv'; p.voice = tr.sender; } // pripravené na Hovoriť
     await p.pc.setLocalDescription(await p.pc.createAnswer());
     v.sig.send({ type: 'answer', to: p.to, sid: p.sid, d: p.pc.localDescription.toJSON() });
   }
   if (m.type === 'ice') p.ice(m.c);
 }
-function freeMic(v) { if (v.mic) { v.mic.getTracks().forEach(t => t.stop()); v.mic = null; } }
+function freeMic(v) {
+  if (!v.mic) return;
+  v.mic.getTracks().forEach(t => t.stop());
+  v.mic = null;
+  audioMode('playback');
+}
+// iOS: zvuk pôjde z hlasného reproduktora aj pri zapnutom tichom režime
+function audioMode(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* staršie iOS */ } }
+// Zvuk: stále / len keď sa dieťa ozve / vypnutý
+const MODES = { on: 'Zvuk: stále', cry: 'Zvuk: pri plači', off: 'Zvuk: vypnutý' };
+function applySound(v) {
+  const want = !v.talk && !v.blocked && (v.mode === 'on' || (v.mode === 'cry' && v.noisy));
+  const el = $('remote');
+  if (el.muted === want) { el.muted = !want; if (want) playRemote(); }
+  $('sound').textContent = v.blocked ? 'Zapnúť zvuk' : MODES[v.mode];
+  $('sound').classList.toggle('main', !!v.blocked);
+}
+// Hlasitosť z kamery a kontrola, či zvuk naozaj prichádza.
+async function levelTick() {
+  const v = view, p = v && v.peer;
+  if (!p || p.pc.connectionState !== 'connected') { $('level').hidden = true; return; }
+  let s;
+  (await p.pc.getStats()).forEach(x => { if (x.type === 'inbound-rtp' && x.kind === 'audio') s = x; });
+  if (view !== v || v.peer !== p) return;
+  const now = Date.now(), a = p.audio || (p.audio = { packets: 0, at: now });
+  if (s && s.packetsReceived > a.packets) { a.packets = s.packetsReceived; a.at = now; }
+  const own = s ? rmsDb(a, s) : null; // záloha, keď kamera hlasitosť neposiela
+  const bad = now - a.at > 5000;
+  const db = bad ? -99 : now - (p.dbAt || 0) < 3000 ? p.db : own === null ? -99 : own;
+  $('level').hidden = false;
+  $('level').classList.toggle('bad', bad);
+  $('levelText').textContent = bad ? 'Zvuk neprichádza' : 'Hlasitosť';
+  // rovnaká stupnica ako posuvník: -60 až -10 dB
+  $('levelBar').style.transform = 'scaleX(' + Math.min(1, Math.max(0, (db + 60) / 50)).toFixed(2) + ')';
+  if (bad && !a.warned) { a.warned = true; wake(); beep(); }
+  if (!bad) a.warned = false;
+  noiseTick(v, db, now);
+}
+// Plač má prestávky, preto stačí hluk v 3 z posledných 6 meraní (asi 2 s).
+function noiseTick(v, db, now) {
+  if (v.talk || now < (v.deafUntil || 0)) { v.loud = []; return; }
+  v.loud = [...(v.loud || []), db > +$('limit').value].slice(-6);
+  if (v.loud.filter(Boolean).length >= 3) {
+    v.noiseAt = now;
+    if (!v.noisy) { v.noisy = true; v.lastNoise = time().slice(0, 5); wake(); }
+  } else if (v.noisy && now - v.noiseAt > 10000) v.noisy = false;
+  $('noise').hidden = !v.noisy;
+  applySound(v);
+  drawInfo(v);
+}
+function drawInfo(v) {
+  const b = v.state && v.state.battery;
+  const low = b && !b.charging && b.level <= 20;
+  $('viewInfo').textContent = [v.name + (v.route ? ' · ' + v.route : ''),
+    b ? 'Batéria ' + b.level + ' %' + (b.charging ? ' (nabíja sa)' : low ? ' – daj na nabíjačku' : '') : '',
+    v.lastNoise ? 'Posledný hluk ' + v.lastNoise : ''].filter(Boolean).join('\n');
+  $('viewInfo').classList.toggle('stuck', !!low);
+  $('light').setAttribute('aria-pressed', String(!!(v.state && v.state.light)));
+}
+
+/* ---------- hovoriť k dieťaťu ---------- */
+async function startTalk(v) {
+  const p = v.peer;
+  if (v.talk || !p || !p.voice || p.pc.connectionState !== 'connected') return;
+  const talk = v.talk = {};
+  applySound(v); // inak by sa hlas vracal ako ozvena
+  $('talk').textContent = 'Zapínam…';
+  audioMode('play-and-record');
+  try {
+    const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (view !== v || v.talk !== talk || v.peer !== p) { s.getTracks().forEach(t => t.stop()); return; }
+    talk.stream = s;
+    await p.voice.replaceTrack(s.getAudioTracks()[0]);
+    $('talk').textContent = 'Hovoríš – ukončiť';
+    $('talk').classList.add('on');
+    talk.timer = setTimeout(() => stopTalk(v), 60000); // zabudnutý mikrofón sa sám vypne
+  } catch {
+    stopTalk(v);
+    $('talk').textContent = 'Povoľ mikrofón';
+  }
+}
+function stopTalk(v) {
+  const t = v.talk;
+  if (!t) return;
+  v.talk = null;
+  v.deafUntil = Date.now() + 1500; // doznievanie vlastného hlasu nie je plač
+  clearTimeout(t.timer);
+  if (t.stream) t.stream.getTracks().forEach(x => x.stop());
+  if (v.peer && v.peer.voice) v.peer.voice.replaceTrack(null).catch(() => {});
+  $('talk').textContent = 'Hovoriť';
+  $('talk').classList.remove('on');
+  audioMode('playback');
+  applySound(v);
+}
+
 async function playRemote() {
   const el = $('remote');
-  try { await el.play(); $('sound').hidden = !el.muted; }
+  try { await el.play(); }
   catch (e) {
     if (e.name !== 'NotAllowedError') return;
     el.muted = true; // obraz aspoň bez zvuku, zvuk zapne tlačidlo
-    $('sound').hidden = false;
+    if (view) { view.blocked = true; applySound(view); }
     el.play().catch(() => {});
   }
 }
@@ -330,7 +505,7 @@ async function showRoute(v, p) {
   if (!pair) stats.forEach(s => { if (s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pair = s; });
   const ends = pair ? [stats.get(pair.localCandidateId), stats.get(pair.remoteCandidateId)].filter(Boolean) : [];
   const ts = ends.some(c => isTailscale(c.address || c.ip || ''));
-  if (view === v) $('viewInfo').textContent = v.name + (ts ? ' · Tailscale' : ' · priamo');
+  if (view === v) { v.route = ts ? 'Tailscale' : 'priamo'; drawInfo(v); }
 }
 function isTailscale(ip) {
   const m = /^100\.(\d+)\./.exec(ip);
@@ -361,7 +536,7 @@ function viewTick() {
   $('viewAlert').classList.toggle('calm', !v.everLive);
   text('viewAlert', v.everLive ? 'Obraz stojí ' + Math.round((now - v.lastFrame) / 1000) + ' s. Pripájam znova…'
     : v.tries < 3 ? 'Pripájam sa…' : 'Nedarí sa pripojiť. Je na oboch zariadeniach zapnutý Tailscale?');
-  if (v.everLive && now - v.lostAt > ALARM_MS) beep();
+  if (v.everLive && now - v.lostAt > ALARM_MS) { wake(); beep(); }
   if (now - v.tryAt > TRY_MS && document.visibilityState === 'visible') connect(v);
 }
 function beep() {
@@ -372,13 +547,17 @@ function beep() {
   o.start(); o.stop(audio.currentTime + 0.25);
 }
 function stopView() {
-  const v = view; view = null;
+  const v = view;
   if (!v) return;
+  stopTalk(v);
+  view = null;
+  wake();
   v.sig.send({ type: 'bye', to: v.hostId });
   if (v.peer) v.peer.pc.close();
   freeMic(v);
   $('remote').srcObject = null;
-  $('sound').hidden = true;
+  $('level').hidden = true;
+  audioMode('auto');
   keepAwake(false);
   show('find');
   v.f.drawn = null;
@@ -394,11 +573,23 @@ $('findBack').onclick = () => { stopFind(); show('home'); };
 $('name').onchange = async () => { const n = $('name').value.trim(); store.set('name', n); $('name').value = n || await defaultName(); };
 $('flip').onclick = () => { host.facing = host.facing === 'user' ? 'environment' : 'user'; store.set('facing', host.facing); recapture(host); };
 $('newCode').onclick = () => { if (confirm('Vytvoriť nový kód? Sledujúci sa odpoja a budú ho musieť zadať.')) openHostSignal(host, makeCode()); };
-$('dim').onclick = () => { $('dark').hidden = false; };
-$('dark').onclick = () => { $('dark').hidden = true; };
+$('dim').onclick = () => goDark('Kamera aj mikrofón bežia ďalej.');
+$('viewDim').onclick = () => goDark('Zvuk beží ďalej. Pri plači alebo výpadku sa displej rozsvieti.');
+$('dark').onclick = () => { if (host && host.light) setLight(host, false); wake(); };
 $('hostStop').onclick = stopHost;
 $('viewStop').onclick = stopView;
-$('sound').onclick = () => { $('remote').muted = false; playRemote(); };
+$('sound').onclick = () => {
+  const v = view;
+  if (v.blocked) v.blocked = false;
+  else { v.mode = { on: 'cry', cry: 'off', off: 'on' }[v.mode]; store.set('mode', v.mode); }
+  applySound(v);
+};
+$('talk').onclick = () => { if (view.talk) stopTalk(view); else startTalk(view); };
+$('light').onclick = () => {
+  const c = view.peer && view.peer.ctl;
+  if (c && c.readyState === 'open') c.send(JSON.stringify({ light: !(view.state && view.state.light) }));
+};
+$('limit').oninput = () => store.set('limit', $('limit').value);
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
@@ -406,9 +597,11 @@ document.addEventListener('visibilitychange', () => {
   if (view) { if (audio) audio.resume(); playRemote(); }
 });
 setInterval(() => { $('hostClock').textContent = time(); hostTick(); viewTick(); }, 1000);
+setInterval(() => { levelTick().catch(() => {}); if (host) sendLevels(host).catch(() => {}); }, 300);
 
 (async () => {
   $('name').value = store.get('name') || await defaultName();
+  $('limit').value = store.get('limit') || -35;
   const c = store.get('clientCode');
   if (c) $('code').value = prettyCode(c);
   if (!window.isSecureContext || !navigator.mediaDevices || !window.RTCPeerConnection) {
