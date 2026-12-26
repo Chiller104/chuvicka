@@ -14,10 +14,11 @@ Hodiny vpravo hore posúva iba nová snímka videa. Ak zamrzne obraz, zastanú a
 
 ## Funkcie na telefóne
 
-- **Zvuk:** stále / pri plači (inak ticho) / vypnutý. Vypnutie platí iba do odchodu z kamery.
+- **Zvuk:** stále / pri plači (inak ticho) / vypnutý. Po pripojení je vždy „stále“.
 - **Hlasitosť:** pruh ukazuje zvuk z izby. Žltou zarážkou nastavíš, od akej hlasitosti sa hlási „Dieťa sa ozýva“.
 - **Hovoriť:** prenáša tvoj hlas do tabletu, po minúte sa sám vypne.
 - **Nočné svetlo:** rozsvieti displej tabletu, aby kamera videla aj potme.
+- **Zosvetliť obraz:** tri stupne čiernobieleho zosvetlenia na noc. V úplnej tme nepomôže, kamera iPadu nemá infračervené svetlo.
 - **Čierny displej:** zvuk beží ďalej, pri plači alebo výpadku sa displej rozsvieti.
 - Batéria kamery sa ukáže len tam, kde ju prehliadač prezradí (Android, nie iPad).
 

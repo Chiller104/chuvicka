@@ -124,11 +124,13 @@ function goDark(msg) {
   darkTimer = setTimeout(() => { $('dark').className = 'black'; }, 3000);
   const el = document.documentElement; // skryje aj lišty prehliadača, ak to zariadenie vie
   if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+  else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
 }
 function wake() {
   clearTimeout(darkTimer);
   $('dark').hidden = true;
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else if (document.webkitFullscreenElement) document.webkitExitFullscreen();
 }
 
 /* ---------- KAMERA ---------- */
@@ -155,8 +157,16 @@ async function sendLevels(h) {
     let s;
     (await p.pc.getStats()).forEach(x => { if (x.type === 'media-source' && x.kind === 'audio') s = x; });
     if (!s) continue;
-    if (p.srcId !== s.id) { p.srcId = s.id; p.meter = {}; } // po otočení kamery počítadlá začínajú odznova
+    if (p.srcId !== s.id) { p.srcId = s.id; p.meter = {}; } // nový mikrofón začína počítať odznova
     const db = rmsDb(p.meter, s);
+    if (db !== null) {
+      h.db = db;
+      // úplná digitálna nula znamená nemý mikrofón, nie tichú izbu; raz ho skúsime spustiť znova
+      if (db > -95) { h.silentAt = 0; }
+      else if (!h.silentAt) h.silentAt = Date.now();
+      else if (!h.retried && Date.now() - h.silentAt > 20000) { h.retried = true; recapture(h, ['audio']); }
+      drawMic(h);
+    }
     if (db !== null && p.ctl.readyState === 'open') p.ctl.send(JSON.stringify({ db: Math.round(db) }));
   }
 }
@@ -169,14 +179,21 @@ let host = null;
 async function startHost() {
   text('homeErr');
   const h = { peers: new Map(), facing: store.get('facing') || 'environment', sig: null };
-  try { h.stream = await capture(h.facing); }
+  h.stream = new MediaStream();
+  // Prehliadač si vypýta mikrofón aj kameru. Bez mikrofónu pobeží aspoň obraz a appka to ohlási.
+  try {
+    const both = await navigator.mediaDevices.getUserMedia({ audio: MIC, video: camOptions(h.facing) });
+    both.getTracks().forEach(t => setTrack(h, t));
+  } catch { await openMic(h); }
+  try { if (!h.stream.getVideoTracks().length) setTrack(h, await getCam(h.facing)); }
   catch (e) {
-    text('homeErr', e && e.name === 'NotAllowedError' ? 'Povoľ kameru a mikrofón v nastaveniach prehliadača a skús znova.'
-      : 'Kameru alebo mikrofón sa nepodarilo spustiť.');
+    h.stream.getTracks().forEach(t => t.stop());
+    text('homeErr', e && e.name === 'NotAllowedError' ? 'Povoľ kameru v nastaveniach prehliadača a skús znova.'
+      : 'Kameru sa nepodarilo spustiť.');
     return;
   }
   host = h;
-  watchTracks(h);
+  drawMic(h);
   $('cam').srcObject = h.stream;
   $('cam').play().catch(() => {});
   $('hostName').textContent = $('name').value;
@@ -189,11 +206,35 @@ async function startHost() {
   }).catch(() => {});
   await openHostSignal(h, store.get('hostCode') || makeCode());
 }
-const capture = facing => navigator.mediaDevices.getUserMedia({
-  video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } },
-  // potlačenie šumu by mohlo odfiltrovať tiché zvuky dieťaťa
-  audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-});
+const camOptions = facing => ({ facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 24, max: 30 } });
+const getCam = async facing => (await navigator.mediaDevices.getUserMedia({ video: camOptions(facing) })).getVideoTracks()[0];
+// Rovnaké nastavenie ako pri Hovoriť. Bez echoCancellation býva na iPade mikrofón nemý.
+const MIC = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+async function openMic(h) {
+  try {
+    const t = (await navigator.mediaDevices.getUserMedia({ audio: MIC })).getAudioTracks()[0];
+    h.micError = null;
+    setTrack(h, t);
+  } catch (e) { h.micError = (e && e.name) || 'Error'; }
+  h.silentAt = 0;
+}
+function drawMic(h) {
+  const silent = h.silentAt && Date.now() - h.silentAt > 60000;
+  $('micAlert').hidden = !h.micError && !silent;
+  $('micText').textContent = h.micError === 'NotAllowedError'
+    ? 'Mikrofón nie je povolený, dieťa nebude počuť. Ak sa po ťuknutí nezobrazí otázka, povoľ ho pre túto stránku v nastaveniach prehliadača a stránku obnov.'
+    : h.micError ? 'Mikrofón sa nepodarilo spustiť, dieťa nebude počuť.' : 'Mikrofón nedáva žiadny zvuk.';
+  $('micState').textContent = h.micError ? 'Mikrofón: vypnutý' : 'Mikrofón: zapnutý';
+  $('micMeter').hidden = !!h.micError || h.db === undefined;
+  $('micBar').style.transform = 'scaleX(' + Math.min(1, Math.max(0, ((h.db || -99) + 60) / 50)).toFixed(2) + ')';
+}
+// Vymení stopu v streame aj u všetkých, čo sledujú.
+function setTrack(h, t) {
+  h.stream.getTracks().filter(x => x.kind === t.kind && x !== t).forEach(x => { x.onended = null; x.stop(); h.stream.removeTrack(x); });
+  h.stream.addTrack(t);
+  t.onended = () => { if (host === h) recapture(h, [t.kind]); };
+  h.peers.forEach(p => { if (p.out) p.out[t.kind].replaceTrack(t).catch(() => {}); });
+}
 async function openHostSignal(h, code) {
   store.set('hostCode', code);
   $('hostCode').textContent = prettyCode(code);
@@ -211,7 +252,11 @@ async function hostMessage(h, m) {
     if (h.peers.has(m.from)) dropPeer(h, h.peers.get(m.from));
     const p = makePeer(h.sig, m.from, m.sid);
     h.peers.set(m.from, p);
-    h.stream.getTracks().forEach(t => p.pc.addTrack(t, h.stream));
+    p.out = {}; // miesto pre zvuk vznikne aj vtedy, keď mikrofón povolíš až neskôr
+    for (const kind of ['audio', 'video']) {
+      const t = h.stream.getTracks().find(x => x.kind === kind);
+      p.out[kind] = p.pc.addTransceiver(t || kind, { direction: kind === 'audio' ? 'sendrecv' : 'sendonly' }).sender;
+    }
     p.ctl = p.pc.createDataChannel('ctl');
     p.ctl.onopen = () => sendState(h);
     p.ctl.onmessage = e => { try { const c = JSON.parse(e.data); if (typeof c.light === 'boolean') setLight(h, c.light); } catch { /* neplatný príkaz */ } };
@@ -231,33 +276,30 @@ async function hostMessage(h, m) {
   if (m.type === 'answer') await p.remote(m.d);
   if (m.type === 'ice') p.ice(m.c);
 }
-function watchTracks(h) { h.stream.getTracks().forEach(t => { t.onended = () => { if (host === h) recapture(h); }; }); }
-async function recapture(h) {
+async function recapture(h, kinds) {
   if (h.busy || document.visibilityState !== 'visible') return;
   h.busy = true;
   try {
-    h.stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); // iOS nepustí dve kamery naraz
-    const s = await capture(h.facing);
-    if (host !== h) { s.getTracks().forEach(t => t.stop()); return; }
-    h.stream = s;
-    watchTracks(h);
-    $('cam').srcObject = s;
-    $('cam').play().catch(() => {});
-    for (const p of h.peers.values()) for (const snd of p.pc.getSenders()) {
-      const t = snd.track && s.getTracks().find(x => x.kind === snd.track.kind);
-      if (t) await snd.replaceTrack(t).catch(() => {});
+    if (kinds.includes('audio')) await openMic(h);
+    if (kinds.includes('video')) {
+      h.stream.getVideoTracks().forEach(t => { t.onended = null; t.stop(); }); // iOS nepustí dve kamery naraz
+      setTrack(h, await getCam(h.facing));
+      $('cam').srcObject = h.stream;
+      $('cam').play().catch(() => {});
     }
+    if (host !== h) h.stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
   } catch { /* skúsi to znova hostTick */ }
-  finally { h.busy = false; }
+  finally { h.busy = false; if (host === h) drawMic(h); }
 }
 function hostTick() {
   const h = host;
   if (!h) return;
   const tracks = h.stream.getTracks();
-  const dead = tracks.some(t => t.readyState === 'ended' || t.muted);
-  h.deadFor = dead ? (h.deadFor || 0) + 1 : 0;
-  if (h.deadFor && h.deadFor % 5 === 0) recapture(h);
+  const dead = tracks.filter(t => t.readyState === 'ended' || t.muted).map(t => t.kind);
+  h.deadFor = dead.length ? (h.deadFor || 0) + 1 : 0;
+  if (h.deadFor && h.deadFor % 5 === 0) recapture(h, dead);
   text('hostAlert', h.deadFor > 2 ? 'Kamera alebo mikrofón nebeží. Obnovujem…' : '');
+  drawMic(h);
   const n = [...h.peers.values()].filter(p => p.pc.connectionState === 'connected').length;
   $('hostState').textContent = n ? 'Sleduje: ' + n : h.sig && h.sig.online ? 'Čaká na pripojenie' : 'Pripájam sa na internet…';
 }
@@ -297,7 +339,8 @@ function drawHosts(f) {
   const key = [...f.hosts].map(([id, h]) => id + h.name).join();
   if (key !== f.drawn) {
     f.drawn = key;
-    $('list').replaceChildren(...[...f.hosts].map(([id, h]) => {
+    $('list').textContent = '';
+    $('list').append(...[...f.hosts].map(([id, h]) => {
       const b = document.createElement('button');
       b.className = 'main';
       b.textContent = h.name;
@@ -314,7 +357,7 @@ function stopFind() {
   clearInterval(finder.timer);
   finder.sig.close();
   finder = null;
-  $('list').replaceChildren();
+  $('list').textContent = '';
   $('findMsg').textContent = '';
 }
 
@@ -322,11 +365,12 @@ function startView(f, hostId, name) {
   // zvuk treba na iOS odomknúť priamo pri ťuknutí
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch { /* bez alarmu */ }
   const v = view = { sig: f.sig, f, hostId, name, tries: 0, lastFrame: 0, lostAt: Date.now(), everLive: false };
-  // vypnutý zvuk sa zámerne nepamätá, aby neprekvapil ďalšiu noc
-  v.mode = store.get('mode') === 'cry' ? 'cry' : 'on';
+  v.mode = 'on'; // stíšenie sa zámerne nepamätá, zvuk po pripojení ide vždy
   audioMode('playback');
-  $('remote').muted = false;
-  $('remote').play().catch(() => {});
+  try { // prehrávač zvuku sa odomkne tichým zvukom ešte počas ťuknutia
+    $('voice').srcObject = audio.createMediaStreamDestination().stream;
+    $('voice').play().catch(() => {});
+  } catch { /* odomkne sa tlačidlom */ }
   $('viewClock').textContent = '--:--:--';
   $('noise').hidden = true;
   drawInfo(v);
@@ -363,8 +407,10 @@ async function connect(v) {
   const p = v.peer;
   p.pc.ontrack = e => {
     if (view !== v || v.peer !== p) return;
-    $('remote').srcObject = e.streams[0];
+    const el = $(e.track.kind === 'audio' ? 'voice' : 'remote');
+    el.srcObject = new MediaStream([e.track]);
     playRemote();
+    applySound(v);
   };
   p.pc.ondatachannel = e => {
     p.ctl = e.channel;
@@ -400,13 +446,19 @@ function freeMic(v) {
   audioMode('playback');
 }
 // iOS: zvuk pôjde z hlasného reproduktora aj pri zapnutom tichom režime
-function audioMode(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* staršie iOS */ } }
+function audioMode(type) {
+  try { if (navigator.audioSession) navigator.audioSession.type = type; } catch { /* staršie iOS */ }
+  if (type === 'playback') setTimeout(() => { if (view) playRemote(); }, 300); // zmena režimu vie prehrávanie zastaviť
+}
 // Zvuk: stále / len keď sa dieťa ozve / vypnutý
 const MODES = { on: 'Zvuk: stále', cry: 'Zvuk: pri plači', off: 'Zvuk: vypnutý' };
+// Bez merania z kamery by „pri plači“ mlčalo, vtedy radšej pustíme zvuk stále.
+const measured = v => !!v.peer && Date.now() - (v.peer.dbAt || 0) < 3000;
 function applySound(v) {
-  const want = !v.talk && !v.blocked && (v.mode === 'on' || (v.mode === 'cry' && v.noisy));
-  const el = $('remote');
-  if (el.muted === want) { el.muted = !want; if (want) playRemote(); }
+  const want = !v.talk && (v.mode === 'on' || (v.mode === 'cry' && (v.noisy || !measured(v))));
+  // stíši sa stopa, nie prehrávač: iOS by ho bez ťuknutia nemusel znova spustiť
+  const src = $('voice').srcObject;
+  if (src) src.getAudioTracks().forEach(t => { t.enabled = want; });
   $('sound').textContent = v.blocked ? 'Zapnúť zvuk' : MODES[v.mode];
   $('sound').classList.toggle('main', !!v.blocked);
 }
@@ -424,7 +476,8 @@ async function levelTick() {
   const db = bad ? -99 : now - (p.dbAt || 0) < 3000 ? p.db : own === null ? -99 : own;
   $('level').hidden = false;
   $('level').classList.toggle('bad', bad);
-  $('levelText').textContent = bad ? 'Zvuk neprichádza' : 'Hlasitosť';
+  if (db > -95 || bad) a.quietAt = 0; else a.quietAt = a.quietAt || now;
+  $('levelText').textContent = bad ? 'Zvuk neprichádza' : a.quietAt && now - a.quietAt > 20000 ? 'Mikrofón mlčí' : 'Hlasitosť';
   // rovnaká stupnica ako posuvník: -60 až -10 dB
   $('levelBar').style.transform = 'scaleX(' + Math.min(1, Math.max(0, (db + 60) / 50)).toFixed(2) + ')';
   if (bad && !a.warned) { a.warned = true; wake(); beep(); }
@@ -489,14 +542,11 @@ function stopTalk(v) {
 }
 
 async function playRemote() {
-  const el = $('remote');
-  try { await el.play(); }
-  catch (e) {
-    if (e.name !== 'NotAllowedError') return;
-    el.muted = true; // obraz aspoň bez zvuku, zvuk zapne tlačidlo
-    if (view) { view.blocked = true; applySound(view); }
-    el.play().catch(() => {});
-  }
+  $('remote').play().catch(() => {});
+  const v = view;
+  if (!v) return;
+  try { await $('voice').play(); if (v.blocked) { v.blocked = false; applySound(v); } }
+  catch (e) { if (e.name === 'NotAllowedError' && view === v) { v.blocked = true; applySound(v); } }
 }
 async function showRoute(v, p) {
   const stats = await p.pc.getStats();
@@ -555,7 +605,7 @@ function stopView() {
   v.sig.send({ type: 'bye', to: v.hostId });
   if (v.peer) v.peer.pc.close();
   freeMic(v);
-  $('remote').srcObject = null;
+  $('remote').srcObject = $('voice').srcObject = null;
   $('level').hidden = true;
   audioMode('auto');
   keepAwake(false);
@@ -571,7 +621,8 @@ $('search').onclick = startFind;
 $('code').onkeydown = e => { if (e.key === 'Enter') startFind(); };
 $('findBack').onclick = () => { stopFind(); show('home'); };
 $('name').onchange = async () => { const n = $('name').value.trim(); store.set('name', n); $('name').value = n || await defaultName(); };
-$('flip').onclick = () => { host.facing = host.facing === 'user' ? 'environment' : 'user'; store.set('facing', host.facing); recapture(host); };
+$('flip').onclick = () => { host.facing = host.facing === 'user' ? 'environment' : 'user'; store.set('facing', host.facing); recapture(host, ['video']); };
+$('micAsk').onclick = () => recapture(host, ['audio']);
 $('newCode').onclick = () => { if (confirm('Vytvoriť nový kód? Sledujúci sa odpoja a budú ho musieť zadať.')) openHostSignal(host, makeCode()); };
 $('dim').onclick = () => goDark('Kamera aj mikrofón bežia ďalej.');
 $('viewDim').onclick = () => goDark('Zvuk beží ďalej. Pri plači alebo výpadku sa displej rozsvieti.');
@@ -580,8 +631,8 @@ $('hostStop').onclick = stopHost;
 $('viewStop').onclick = stopView;
 $('sound').onclick = () => {
   const v = view;
-  if (v.blocked) v.blocked = false;
-  else { v.mode = { on: 'cry', cry: 'off', off: 'on' }[v.mode]; store.set('mode', v.mode); }
+  if (v.blocked) { playRemote(); return; }
+  else { v.mode = { on: 'cry', cry: 'off', off: 'on' }[v.mode]; }
   applySound(v);
 };
 $('talk').onclick = () => { if (view.talk) stopTalk(view); else startTalk(view); };
@@ -589,6 +640,14 @@ $('light').onclick = () => {
   const c = view.peer && view.peer.ctl;
   if (c && c.readyState === 'open') c.send(JSON.stringify({ light: !(view.state && view.state.light) }));
 };
+// Kamera iPadu infračervené svetlo nevidí, dá sa len zosvetliť to málo, čo zachytí.
+const NIGHT = [1, 2, 4, 8];
+let night = 0;
+function drawNight() {
+  $('remote').style.filter = night ? 'grayscale(1) brightness(' + NIGHT[night] + ') contrast(1.15)' : '';
+  $('night').textContent = night ? 'Zosvetlenie ' + night + '/3' : 'Zosvetliť obraz';
+}
+$('night').onclick = () => { night = (night + 1) % NIGHT.length; store.set('night', night); drawNight(); };
 $('limit').oninput = () => store.set('limit', $('limit').value);
 
 document.addEventListener('visibilitychange', () => {
@@ -596,12 +655,15 @@ document.addEventListener('visibilitychange', () => {
   if (wantLock) keepAwake(true);
   if (view) { if (audio) audio.resume(); playRemote(); }
 });
+$('voice').addEventListener('pause', () => setTimeout(() => { if (view && $('voice').paused) playRemote(); }, 500));
 setInterval(() => { $('hostClock').textContent = time(); hostTick(); viewTick(); }, 1000);
 setInterval(() => { levelTick().catch(() => {}); if (host) sendLevels(host).catch(() => {}); }, 300);
 
 (async () => {
   $('name').value = store.get('name') || await defaultName();
   $('limit').value = store.get('limit') || -35;
+  night = (+store.get('night') || 0) % NIGHT.length;
+  drawNight();
   const c = store.get('clientCode');
   if (c) $('code').value = prettyCode(c);
   if (!window.isSecureContext || !navigator.mediaDevices || !window.RTCPeerConnection) {

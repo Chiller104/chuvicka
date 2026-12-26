@@ -27,7 +27,7 @@ p{margin:0;color:var(--dim)}
 #code{text-transform:uppercase;letter-spacing:.12em}
 .err{color:#ff9da4}
 /* obrazovka s videom */
-.stage{position:fixed;inset:0;background:#000}
+.stage{position:fixed;top:0;right:0;bottom:0;left:0;background:#000}
 .stage video{width:100%;height:100%;object-fit:contain;display:block}
 .pill{position:absolute;background:#000b;border-radius:10px;padding:6px 12px;font-size:16px}
 .clock{top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));font-size:24px;font-weight:650;font-variant-numeric:tabular-nums}
@@ -37,7 +37,7 @@ p{margin:0;color:var(--dim)}
 .bar button{width:auto;font-size:16px;padding:8px 14px;background:#1b2940e6}
 .alert{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--bad);border-radius:16px;padding:16px 22px;text-align:center;width:min(86%,380px);font-weight:600}
 .alert.calm{background:#1b2940f2}
-#dark{position:fixed;inset:0;background:#000;color:#999;display:grid;place-items:center;text-align:center;font-size:18px;padding:24px;cursor:pointer}
+#dark{position:fixed;top:0;right:0;bottom:0;left:0;background:#000;color:#999;display:grid;place-items:center;text-align:center;font-size:18px;padding:24px;cursor:pointer}
 #dark span{transition:opacity 1s}
 #dark.black{cursor:none}
 #dark.black span{opacity:0}
@@ -52,11 +52,17 @@ button.on{background:var(--bad);border-color:var(--bad)}
 .meter{position:relative;flex:1;height:44px}
 .meter i{position:absolute;left:0;right:0;top:17px;height:10px;border-radius:5px;background:#ffffff33;overflow:hidden}
 .meter b{display:block;height:100%;width:100%;background:#7ee2a0;transform:scaleX(0);transform-origin:left;transition:transform .25s}
-.meter input{position:absolute;inset:0;width:100%;height:44px;min-height:0;margin:0;padding:0;border:0;background:none;-webkit-appearance:none;appearance:none}
+.meter input{position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:44px;min-height:0;margin:0;padding:0;border:0;background:none;-webkit-appearance:none;appearance:none}
 .meter input::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:34px;border-radius:6px;background:var(--acc);border:0}
 .meter input::-moz-range-thumb{width:12px;height:34px;border-radius:6px;background:var(--acc);border:0}
 .level.bad span{color:#ff9da4}
 #noise{top:22%}
+.bar button,.keys button{margin:0 2px}
+#hostAlert{top:20%}
+#micAlert{display:grid;gap:12px;font-weight:500}
+#micAsk{background:#fff;color:#1b1503;border:0}
+.mic{width:140px;height:8px;border-radius:4px;background:#ffffff33;overflow:hidden;margin:4px 0}
+.mic b{display:block;height:100%;background:#7ee2a0;transform:scaleX(0);transform-origin:left;transition:transform .25s}
 </style>
 </head>
 <body>
@@ -79,15 +85,17 @@ button.on{background:var(--bad);border-color:var(--bad)}
 
 <main id="host" class="stage" hidden>
   <video id="cam" autoplay muted playsinline></video>
-  <div class="pill info"><div id="hostName"></div>Kód: <b id="hostCode"></b><div id="hostState" role="status"></div></div>
+  <div class="pill info"><div id="hostName"></div>Kód: <b id="hostCode"></b><div id="hostState" role="status"></div><div id="micState"></div><div class="mic" id="micMeter" hidden><b id="micBar"></b></div></div>
   <div class="pill clock" id="hostClock"></div>
   <div class="bar"><button id="flip">Otočiť kameru</button><button id="dim">Čierny displej</button><button id="newCode">Nový kód</button><button id="hostStop">Koniec</button></div>
+  <div id="micAlert" class="alert" role="alert" hidden><div id="micText"></div><button id="micAsk">Povoliť mikrofón</button></div>
   <div id="hostAlert" class="alert" role="alert" hidden></div>
 </main>
 <div id="dark" hidden><span id="darkText"></span></div>
 
 <main id="view" class="stage" hidden>
-  <video id="remote" autoplay playsinline></video>
+  <video id="remote" autoplay muted playsinline></video>
+  <audio id="voice" autoplay></audio>
   <div class="pill info" id="viewInfo" role="status"></div>
   <div class="pill clock" id="viewClock">--:--:--</div>
   <div id="viewAlert" class="alert calm" role="alert"></div>
@@ -95,10 +103,10 @@ button.on{background:var(--bad);border-color:var(--bad)}
   <div class="panel">
     <div class="level" id="level" hidden><span id="levelText">Zvuk</span>
       <div class="meter"><i><b id="levelBar"></b></i><input id="limit" type="range" min="-60" max="-10" step="1" aria-label="Od akej hlasitosti hlásiť plač"></div></div>
-    <div class="keys"><button id="sound">Zvuk: stále</button><button id="talk">Hovoriť</button><button id="light" aria-pressed="false">Nočné svetlo</button><button id="viewDim">Čierny displej</button><button id="viewStop">Koniec</button></div>
+    <div class="keys"><button id="sound">Zvuk: stále</button><button id="talk">Hovoriť</button><button id="light" aria-pressed="false">Nočné svetlo</button><button id="night">Zosvetliť obraz</button><button id="viewDim">Čierny displej</button><button id="viewStop">Koniec</button></div>
   </div>
 </main>
 <script src="vendor/mqtt.min.js"></script>
-<script src="app.js"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
