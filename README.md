@@ -2,6 +2,8 @@
 
 Jednoduchá detská chuvička v prehliadači. Tablet je kamera, iPhone sleduje obraz a zvuk.
 
+**https://chiller104.github.io/chuvicka/**
+
 ## Použitie
 
 1. Na oboch zariadeniach zapni Tailscale a otvor stránku.
@@ -20,3 +22,7 @@ Hodiny vpravo hore posúva iba nová snímka videa. Ak zamrzne obraz, zastanú a
 ## Obmedzenia
 
 Obe stránky musia ostať otvorené v popredí so zapnutým displejom. Tablet nechaj na nabíjačke; tlačidlo **Zhasnúť** stmaví obrazovku a kamera beží ďalej. Nie je to certifikované zdravotnícke ani bezpečnostné zariadenie.
+
+## Nasadenie
+
+Appka je v priečinku `public/`. Každý push do `main` ju nasadí cez `.github/workflows/static.yml`.

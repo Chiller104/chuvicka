@@ -1,43 +1,53 @@
-# Simple workflow for deploying static content to GitHub Pages
+# Nasadí priečinok public/ na https://chiller104.github.io/chuvicka/
+# Appka je čisté HTML + JS bez buildu, preto netreba npm install.
 name: Deploy static content to Pages
 
 on:
-  # Runs on pushes targeting the default branch
   push:
     branches: ["main"]
-
-  # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
-# Sets permissions of the GITHUB_TOKEN to allow deployment to GitHub Pages
 permissions:
   contents: read
   pages: write
   id-token: write
 
-# Allow only one concurrent deployment, skipping runs queued between the run in-progress and latest queued.
-# However, do NOT cancel in-progress runs as we want to allow these production deployments to complete.
 concurrency:
   group: "pages"
   cancel-in-progress: false
 
+env:
+  APP_ROOT: public
+
 jobs:
-  # Single deploy job since we're just deploying
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
+      - name: Kontrola appky
+        run: |
+          test -f "$APP_ROOT/index.html"
+          node --check "$APP_ROOT/app.js"
+          # Stránka beží v podpriečinku /chuvicka/, cesty od "/" by nefungovali
+          if grep -nE '(src|href)="/' "$APP_ROOT/index.html"; then
+            echo "::error::V index.html použi relatívne cesty (napr. app.js, nie /app.js)"
+            exit 1
+          fi
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v4
         with:
-          # Upload entire repository
-          path: '.'
+          path: ${{ env.APP_ROOT }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
