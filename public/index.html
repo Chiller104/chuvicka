@@ -6,6 +6,10 @@
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#101a2b">
 <title>Chuvička</title>
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌙</text></svg>">
 <style>
 :root{--bg:#101a2b;--card:#1b2940;--line:#4b6085;--fg:#eef3fb;--dim:#adbbd2;--acc:#ffd27a;--bad:#c62f3b}
@@ -58,11 +62,16 @@ button.on{background:var(--bad);border-color:var(--bad)}
 .level.bad span{color:#ff9da4}
 #noise{top:22%}
 #view{overflow:hidden;touch-action:none}
+#view .alert,#view .pill{pointer-events:none}
 #remote{touch-action:none;-webkit-user-select:none;user-select:none;will-change:transform}
-.tools{position:absolute;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 56px);display:grid;gap:8px;justify-items:end}
+#view{--t:env(safe-area-inset-top);--r:env(safe-area-inset-right);--b:env(safe-area-inset-bottom);--l:env(safe-area-inset-left)}
+#view.turned{--t:env(safe-area-inset-right);--r:env(safe-area-inset-bottom);--b:env(safe-area-inset-left);--l:env(safe-area-inset-top);right:auto;bottom:auto;transform-origin:0 0;transform:rotate(90deg)}
+#view .clock{top:max(12px,var(--t));right:max(12px,var(--r))}
+.tools{position:absolute;right:max(12px,var(--r));top:calc(max(12px,var(--t)) + 56px);display:flex;flex-direction:column;align-items:flex-end;gap:8px}
 .tools button{width:auto;min-height:44px;font-size:16px;padding:6px 14px;background:#000b}
-#view:not(.full) #unfull,.full .panel,.full #viewInfo{display:none}
-.full .tools{top:auto;bottom:max(14px,env(safe-area-inset-bottom))}
+#full{order:1;width:48px;height:48px;padding:0;display:grid;place-items:center}
+#view:not(.full) .min,.full .max,.full .panel,.full #viewInfo{display:none}
+.full .tools{top:auto;bottom:max(14px,var(--b))}
 .bar button,.keys button{margin:0 2px}
 #hostAlert{top:20%}
 #micAlert{display:grid;gap:12px;font-weight:500}
@@ -105,15 +114,15 @@ button.on{background:var(--bad);border-color:var(--bad)}
   <div class="pill info" id="viewInfo" role="status"></div>
   <div class="pill clock" id="viewClock">--:--:--</div>
   <div id="viewAlert" class="alert calm" role="alert"></div>
-  <div class="tools"><button id="zoomReset" hidden></button><button id="unfull">Zavrieť celú obrazovku</button></div>
+  <div class="tools"><button id="zoomReset" hidden></button><button id="full" aria-label="Celá obrazovka"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="max" d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/><path class="min" d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg></button></div>
   <div id="noise" class="alert" role="alert" hidden>Dieťa sa ozýva</div>
   <div class="panel">
     <div class="level" id="level" hidden><span id="levelText">Zvuk</span>
       <div class="meter"><i><b id="levelBar"></b></i><input id="limit" type="range" min="-60" max="-10" step="1" aria-label="Od akej hlasitosti hlásiť plač"></div></div>
-    <div class="keys"><button id="sound">Zvuk: stále</button><button id="talk">Hovoriť</button><button id="light" aria-pressed="false">Nočné svetlo</button><button id="full">Celá obrazovka</button><button id="night">Zosvetliť obraz</button><button id="viewDim">Čierny displej</button><button id="viewStop">Koniec</button></div>
+    <div class="keys"><button id="sound">Zvuk: stále</button><button id="talk">Hovoriť</button><button id="light" aria-pressed="false">Nočné svetlo</button><button id="night">Zosvetliť obraz</button><button id="viewDim">Čierny displej</button><button id="viewStop">Koniec</button></div>
   </div>
 </main>
 <script src="vendor/mqtt.min.js"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

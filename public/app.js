@@ -499,36 +499,58 @@ function noiseTick(v, db, now) {
 }
 /* ---------- celá obrazovka a zoom ---------- */
 // iPhone vie natívne zväčšiť len samotné video a hodiny by zmizli, preto celú obrazovku robí stránka.
-function setFull(on) {
+async function setFull(on) {
   if (!view || !!view.full === on) return;
-  view.full = on;
+  const v = view;
+  v.full = on;
   $('view').classList.toggle('full', on);
-  const el = document.documentElement;
-  if (on && el.requestFullscreen) el.requestFullscreen().catch(() => {});
-  if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $('full').setAttribute('aria-label', on ? 'Zmenšiť' : 'Celá obrazovka');
+  layout();
+  try {
+    if (on && document.documentElement.requestFullscreen) {
+      await document.documentElement.requestFullscreen();
+      if (v.full && screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape');
+    } else if (!on && document.fullscreenElement) await document.exitFullscreen();
+  } catch { /* iPhone to nedovolí, na šírku otočí obraz layout() */ }
+}
+// Telefón držaný na výšku: stránka sa otočí o 90°, funguje aj so zamknutým otáčaním.
+let turned = false;
+function layout() {
+  turned = !!(view && view.full) && innerHeight > innerWidth && matchMedia('(pointer: coarse)').matches;
+  const st = $('view').style;
+  $('view').classList.toggle('turned', turned);
+  st.width = turned ? innerHeight + 'px' : '';
+  st.height = turned ? innerWidth + 'px' : '';
+  st.left = turned ? innerWidth + 'px' : '';
   drawZoom();
+}
+// Poloha prsta voči stredu obrazu, aj keď je stránka otočená.
+function local(e) {
+  const el = $('remote'), box = $('view').getBoundingClientRect();
+  const x = turned ? e.clientY - box.top : e.clientX - box.left;
+  const y = turned ? box.right - e.clientX : e.clientY - box.top;
+  return { x: x - el.clientWidth / 2, y: y - el.clientHeight / 2 };
 }
 const MAX_ZOOM = 6;
 const zoom = { s: 1, x: 0, y: 0 };
 function drawZoom() {
   const el = $('remote'), W = el.clientWidth, H = el.clientHeight;
   const fit = el.videoWidth ? Math.min(W / el.videoWidth, H / el.videoHeight) : 0;
-  // obraz sa nedá odtiahnuť mimo obrazovky
-  const mx = Math.max(0, ((fit * el.videoWidth || W) * zoom.s - W) / 2), my = Math.max(0, ((fit * el.videoHeight || H) * zoom.s - H) / 2);
+  // Hranica podľa samotného obrazu, nie obrazovky: priblížiť sa dá presne na ktorýkoľvek jeho bod.
+  const mx = (fit * el.videoWidth || W) * (zoom.s - 1) / 2, my = (fit * el.videoHeight || H) * (zoom.s - 1) / 2;
   zoom.x = Math.min(mx, Math.max(-mx, zoom.x));
   zoom.y = Math.min(my, Math.max(-my, zoom.y));
   el.style.transform = zoom.s === 1 ? '' : `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.s})`;
   $('zoomReset').hidden = zoom.s === 1;
   $('zoomReset').textContent = zoom.s.toFixed(1).replace('.', ',') + '× zrušiť';
 }
-// Bod pod prstami (px, py) ostane pri zmene mierky na mieste.
-function zoomAt(px, py, s) {
-  const cx = px - innerWidth / 2, cy = py - innerHeight / 2;
-  s = Math.min(MAX_ZOOM, Math.max(1, s));
-  if (s < 1.03) s = 1;
-  zoom.x = cx - (cx - zoom.x) * s / zoom.s;
-  zoom.y = cy - (cy - zoom.y) * s / zoom.s;
-  zoom.s = s;
+// Miesto v obraze, ktoré je práve pod bodom p, a jeho pridržanie pod bodom p pri mierke s.
+const spot = p => ({ x: (p.x - zoom.x) / zoom.s, y: (p.y - zoom.y) / zoom.s });
+function hold(c, p, s) {
+  zoom.s = Math.min(MAX_ZOOM, Math.max(1, s));
+  if (zoom.s < 1.03) zoom.s = 1;
+  zoom.x = p.x - c.x * zoom.s;
+  zoom.y = p.y - c.y * zoom.s;
   drawZoom();
 }
 function resetZoom() { zoom.s = 1; zoom.x = zoom.y = 0; drawZoom(); }
@@ -542,20 +564,18 @@ function resetZoom() { zoom.s = 1; zoom.x = zoom.y = 0; drawZoom(); }
   el.addEventListener('pointerdown', e => {
     el.setPointerCapture(e.pointerId);
     if (!fingers.size) moved = 0;
-    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (fingers.size === 2) { const p = pair(); pinch = { ...p, s: zoom.s }; moved = 99; }
+    fingers.set(e.pointerId, local(e));
+    if (fingers.size === 2) { const p = pair(); pinch = { d: p.d, s: zoom.s, c: spot(p) }; moved = 99; }
   });
   el.addEventListener('pointermove', e => {
     const f = fingers.get(e.pointerId);
     if (!f) return;
-    const dx = e.clientX - f.x, dy = e.clientY - f.y;
-    f.x = e.clientX; f.y = e.clientY;
+    const n = local(e), dx = n.x - f.x, dy = n.y - f.y;
+    f.x = n.x; f.y = n.y;
     moved += Math.abs(dx) + Math.abs(dy);
     if (fingers.size === 2 && pinch) {
       const p = pair();
-      zoom.x += p.x - pinch.x; zoom.y += p.y - pinch.y;
-      pinch.x = p.x; pinch.y = p.y;
-      zoomAt(p.x, p.y, pinch.s * p.d / pinch.d);
+      hold(pinch.c, p, pinch.s * p.d / pinch.d);
     } else if (fingers.size === 1 && zoom.s > 1) { zoom.x += dx; zoom.y += dy; drawZoom(); }
   });
   const up = e => {
@@ -565,19 +585,18 @@ function resetZoom() { zoom.s = 1; zoom.x = zoom.y = 0; drawZoom(); }
     const now = Date.now();
     if (tap && now - tap.at < 350 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 40) { // dvojité ťuknutie
       tap = null;
-      if (zoom.s > 1) resetZoom(); else zoomAt(e.clientX, e.clientY, 2.5);
+      if (zoom.s > 1) resetZoom(); else { const p = local(e); hold(spot(p), p, 2.5); }
     } else tap = { at: now, x: e.clientX, y: e.clientY };
   };
   el.addEventListener('pointerup', up);
   el.addEventListener('pointercancel', up);
-  el.addEventListener('wheel', e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, zoom.s * Math.exp(-e.deltaY / 400)); }, { passive: false });
+  el.addEventListener('wheel', e => { e.preventDefault(); const p = local(e); hold(spot(p), p, zoom.s * Math.exp(-e.deltaY / 400)); }, { passive: false });
   el.addEventListener('resize', drawZoom); // zmena rozlíšenia videa
   // Safari by inak zväčšilo celú stránku aj s hodinami
   $('view').addEventListener('gesturestart', e => e.preventDefault());
-  addEventListener('resize', drawZoom);
+  addEventListener('resize', layout);
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) setFull(false); });
-  $('full').onclick = () => setFull(true);
-  $('unfull').onclick = () => setFull(false);
+  $('full').onclick = () => setFull(!view.full);
   $('zoomReset').onclick = resetZoom;
 })();
 function drawInfo(v) {

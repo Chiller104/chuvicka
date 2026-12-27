@@ -14,11 +14,13 @@ Hodiny vpravo hore posúva iba nová snímka videa. Ak zamrzne obraz, zastanú a
 
 ## Funkcie na telefóne
 
+Bez líšt prehliadača: v Safari **Zdieľať → Pridať na plochu** a spúšťaj chuvičku z ikony (kód treba zadať raz znova).
+
 - **Zvuk:** stále / pri plači (inak ticho) / vypnutý. Po pripojení je vždy „stále“.
 - **Hlasitosť:** pruh ukazuje zvuk z izby. Žltou zarážkou nastavíš, od akej hlasitosti sa hlási „Dieťa sa ozýva“.
 - **Hovoriť:** prenáša tvoj hlas do tabletu, po minúte sa sám vypne.
 - **Nočné svetlo:** rozsvieti displej tabletu, aby kamera videla aj potme.
-- **Celá obrazovka a zoom:** zväčšuj dvoma prstami alebo dvojitým ťuknutím, posúvaj jedným. Hodiny ostávajú vždy viditeľné a rovnako veľké.
+- **Celá obrazovka a zoom:** ikonka v rohu dá video na celú obrazovku a na šírku. Zväčšuj dvoma prstami alebo dvojitým ťuknutím, posúvaj jedným. Hodiny ostávajú vždy viditeľné a rovnako veľké.
 - **Zosvetliť obraz:** tri stupne čiernobieleho zosvetlenia na noc. V úplnej tme nepomôže, kamera iPadu nemá infračervené svetlo.
 - **Čierny displej:** zvuk beží ďalej, pri plači alebo výpadku sa displej rozsvieti.
 - Batéria kamery sa ukáže len tam, kde ju prehliadač prezradí (Android, nie iPad).
