@@ -481,7 +481,7 @@ async function levelTick() {
   $('levelText').textContent = bad ? 'Zvuk neprichádza' : a.quietAt && now - a.quietAt > 20000 ? 'Mikrofón mlčí' : 'Hlasitosť';
   // rovnaká stupnica ako posuvník: -60 až -10 dB
   $('levelBar').style.transform = 'scaleX(' + Math.min(1, Math.max(0, (db + 60) / 50)).toFixed(2) + ')';
-  if (bad && !a.warned) { a.warned = true; wake(); setFull(false); beep(); }
+  if (bad && !a.warned) { a.warned = true; wake(); setFull(false); }
   if (!bad) a.warned = false;
   noiseTick(v, db, now);
 }
@@ -689,15 +689,8 @@ function viewTick() {
   $('viewAlert').classList.toggle('calm', !v.everLive);
   text('viewAlert', v.everLive ? 'Obraz stojí ' + Math.round((now - v.lastFrame) / 1000) + ' s. Pripájam znova…'
     : v.tries < 3 ? 'Pripájam sa…' : 'Nedarí sa pripojiť. Je na oboch zariadeniach zapnutý Tailscale?');
-  if (v.everLive && now - v.lostAt > ALARM_MS) { wake(); beep(); }
+  if (v.everLive && now - v.lostAt > ALARM_MS) { wake(); }
   if (now - v.tryAt > TRY_MS && document.visibilityState === 'visible') connect(v);
-}
-function beep() {
-  if (!audio || audio.state !== 'running') return;
-  const o = audio.createOscillator(), g = audio.createGain();
-  g.gain.value = 0.25; o.frequency.value = 880;
-  o.connect(g).connect(audio.destination);
-  o.start(); o.stop(audio.currentTime + 0.25);
 }
 function stopView() {
   const v = view;

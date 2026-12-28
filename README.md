@@ -10,7 +10,7 @@ Jednoduchá detská chuvička v prehliadači. Tablet je kamera, iPhone sleduje o
 2. Tablet: **Som pri dieťati (kamera)**, povoľ kameru a mikrofón. Zobrazí sa kód.
 3. iPhone: **Chcem sledovať**, zadaj kód (stačí raz), **Nájsť** a ťukni na názov tabletu.
 
-Hodiny vpravo hore posúva iba nová snímka videa. Ak zamrzne obraz, zastanú a sčervenajú. Po 15 sekundách výpadku telefón pípa.
+Hodiny vpravo hore posúva iba nová snímka videa. Ak zamrzne obraz, zastanú a sčervenajú. Výpadok appka hlási iba na obrazovke, bez pípania.
 
 ## Funkcie na telefóne
 
